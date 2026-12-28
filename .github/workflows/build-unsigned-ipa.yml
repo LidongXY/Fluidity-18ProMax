@@ -45,7 +45,7 @@ jobs:
             -target Fluidity \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build \
+            SYMROOT="$PWD/build" \
             IPHONEOS_DEPLOYMENT_TARGET="$DEPLOY_TARGET" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
