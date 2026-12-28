@@ -6,10 +6,15 @@ name: build-unsigned-ipa
 # to the device UDID, which cannot live in a workflow log.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label to use (macos-latest = macOS 26 arm64; macos-15 uses an older Xcode)"
+        default: macos-latest
+        required: false
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
