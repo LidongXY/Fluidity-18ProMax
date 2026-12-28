@@ -1,0 +1,84 @@
+name: build-unsigned-ipa
+
+# Produces an unsigned .ipa on a GitHub-hosted macOS runner. Signing is done
+# afterwards on the local machine (Sideloadly / AltStore with an Apple ID),
+# because a physical device build needs a certificate bound to your account and
+# to the device UDID, which cannot live in a workflow log.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -switch "$latest"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Pick a deployment target the runner's SDK can build
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          major="${sdk%%.*}"
+          target="27.0"
+          if [ "$major" -lt 27 ]; then
+            # The project asks for 27.0. Build against the installed SDK instead
+            # and let the 27.0.1 device run the app with a lower minimum OS.
+            target="${major}.0"
+            echo "::warning::iOS SDK is $sdk; building with IPHONEOS_DEPLOYMENT_TARGET=$target"
+          fi
+          echo "DEPLOY_TARGET=$target" >> "$GITHUB_ENV"
+
+      - name: Build (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Fluidity.xcodeproj \
+            -target Fluidity \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            IPHONEOS_DEPLOYMENT_TARGET="$DEPLOY_TARGET" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build | tee xcodebuild.log
+
+      - name: Package Payload/Fluidity.app into an .ipa
+        run: |
+          set -euo pipefail
+          app="$(find build -type d -name 'Fluidity.app' | head -1)"
+          echo "app bundle: $app"
+          lipo -info "$app/Fluidity" || true
+          plutil -p "$app/Info.plist" | head -40 || true
+          rm -rf dist && mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/
+          (cd dist && zip -qry Fluidity-unsigned.ipa Payload)
+          ls -lh dist/Fluidity-unsigned.ipa
+          unzip -l dist/Fluidity-unsigned.ipa | head -20
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fluidity-unsigned-ipa
+          path: dist/Fluidity-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the build log when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
