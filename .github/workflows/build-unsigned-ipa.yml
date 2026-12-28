@@ -11,6 +11,10 @@ on:
         description: "Runner label to use (macos-latest = macOS 26 arm64; macos-15 uses an older Xcode)"
         default: macos-latest
         required: false
+      xcode:
+        description: "Xcode.app suffix to select (e.g. 26.0.1); leave empty for the newest installed"
+        default: ""
+        required: false
 
 jobs:
   build:
@@ -19,12 +23,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select the newest Xcode
+      - name: Select Xcode
+        env:
+          XCODE_PICK: ${{ inputs.xcode }}
         run: |
           set -euo pipefail
           ls -d /Applications/Xcode*.app || true
-          latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-          sudo xcode-select -switch "$latest"
+          if [ -n "${XCODE_PICK}" ] && [ -d "/Applications/Xcode_${XCODE_PICK}.app" ]; then
+            chosen="/Applications/Xcode_${XCODE_PICK}.app"
+          else
+            chosen="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          fi
+          echo "selected: $chosen"
+          sudo xcode-select -switch "$chosen"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
